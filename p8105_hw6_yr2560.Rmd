@@ -295,3 +295,39 @@ birthweight_df =
 
 The birthweight dataset contains 4,342 observations and 20 variables. 
 
+Regression Model
+```{r}
+birthweight_fit = 
+  lm(
+    bwt ~ bhead + blength + gaweeks + babysex +
+      smoken + ppbmi + wtgain + mrace,
+    data = birthweight_df
+  )
+
+birthweight_fit |> 
+  broom::tidy() |> 
+  knitr::kable(digits = 3)
+```
+
+A hypothesis-driven approach is used to construct the regression model. Head circumference, birth length, gestational age, and baby sex are selected to represent infant characteristics, while maternal smoking, pre-pregnancy BMI, pregnancy weight gain, and maternal race are included as maternal characteristics potentially associated with birthweight. Only main effects are included to maintain model interpretability. All estimated predictor coefficients are statistically significant at the 0.05 level.
+
+Plot
+```{r, fig.width=7, fig.asp=0.6}
+birthweight_df |> 
+  add_predictions(birthweight_fit) |> 
+  add_residuals(birthweight_fit) |> 
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.3, color = "steelblue") +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "red"
+  ) +
+  labs(
+    title = "Residuals vs. Fitted Values",
+    x = "Fitted Birthweight (grams)",
+    y = "Residuals (grams)"
+  )
+```
+
+Most residuals are scattered around zero without a strong systematic pattern, suggesting a reasonable linear fit for the majority of observations. However, several large positive residuals and negative fitted birthweights are observed at the lower end of the fitted values. The residual spread also varies across fitted values, suggesting potential heteroscedasticity and limitations in predicting extremely low birthweights.
