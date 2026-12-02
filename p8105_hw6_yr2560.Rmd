@@ -9,6 +9,7 @@ output: github_document
 library(tidyverse)
 library(p8105.datasets)
 library(modelr)
+library(janitor)
 
 knitr::opts_chunk$set(
   fig.width = 6,
@@ -248,4 +249,49 @@ bootstrap_ci =
 bootstrap_ci |> 
   knitr::kable(digits = 4)
 ```
+
+### Problem 3
+```{r}
+birthweight_df = 
+  read_csv("data/birthweight.csv") |> 
+  janitor::clean_names() |> 
+  mutate(
+    babysex = factor(
+      babysex,
+      levels = c(1, 2),
+      labels = c("Male", "Female")
+    ),
+    frace = factor(
+      frace,
+      levels = c(1, 2, 3, 4, 8, 9),
+      labels = c("White", "Black", "Asian",
+                 "Puerto Rican", "Other", "Unknown")
+    ),
+    mrace = factor(
+      mrace,
+      levels = c(1, 2, 3, 4, 8),
+      labels = c("White", "Black", "Asian",
+                 "Puerto Rican", "Other")
+    ),
+    malform = factor(
+      malform,
+      levels = c(0, 1),
+      labels = c("Absent", "Present")
+    )
+  )
+
+birthweight_df
+
+```
+
+```{r}
+birthweight_df |> 
+  summarize(across(everything(), \(x) sum(is.na(x)))) |> 
+  knitr::kable()
+birthweight_df = 
+  birthweight_df |> 
+  drop_na()
+```
+
+The birthweight dataset contains 4,342 observations and 20 variables. 
 
