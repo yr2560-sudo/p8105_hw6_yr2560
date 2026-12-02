@@ -7,6 +7,8 @@ output: github_document
 
 ```{r setup, include=FALSE}
 library(tidyverse)
+library(p8105.datasets)
+library(modelr)
 
 knitr::opts_chunk$set(
   fig.width = 6,
@@ -17,7 +19,7 @@ knitr::opts_chunk$set(
 theme_set(theme_minimal() + theme(legend.position = "bottom"))
 ```
 
-## Problem 1
+### Problem 1
 ```{r}
 homicide_df = 
   read_csv(
@@ -141,3 +143,109 @@ city_results |>
   )
 ```
 Most cities have adjusted odds ratios below 1, suggesting that homicides involving male victims generally have lower odds of resolution than those involving female victims after adjusting for age and race. New York has the lowest estimated odds ratio (0.262), while Albuquerque has the highest (1.767). Several cities have 95% confidence intervals entirely below 1, indicating statistically significant associations. The varying widths of the confidence intervals also reflect differences in estimation precision across cities.
+
+### Problem 2
+```{r}
+data("weather_df")
+
+weather_df = 
+  weather_df |> 
+  select(tmax, tmin, prcp) |> 
+  drop_na()
+
+weather_df
+```
+
+Boostrap
+```{r}
+set.seed(613)
+
+weather_bootstrap_df = 
+  weather_df |> 
+  modelr::bootstrap(n = 5000) |> 
+  mutate(
+    model_fits = map(
+      strap, 
+      \(df) lm(tmax ~ tmin + prcp, data = df)
+    ),
+    tidy_results = map(model_fits, broom::tidy),
+    glance_results = map(model_fits, broom::glance)
+  )
+```
+
+```{r}
+r_squared_df = 
+  weather_bootstrap_df |> 
+  select(.id, glance_results) |> 
+  unnest(glance_results) |> 
+  select(.id, r.squared)
+
+r_squared_df
+
+beta_ratio_df = 
+  weather_bootstrap_df |> 
+  select(.id, tidy_results) |> 
+  unnest(tidy_results) |> 
+  filter(term %in% c("tmin", "prcp")) |> 
+  select(.id, term, estimate) |> 
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  ) |> 
+  mutate(beta_ratio = tmin / prcp) |> 
+  select(.id, beta_ratio)
+
+beta_ratio_df
+
+bootstrap_results = 
+  left_join(r_squared_df, beta_ratio_df, by = ".id")
+
+bootstrap_results
+```
+
+Plot
+```{r}
+bootstrap_results |> 
+  ggplot(aes(x = r.squared)) +
+  geom_density(fill = "steelblue", alpha = 0.5) +
+  labs(
+    title = "Bootstrap Distribution of R-squared",
+    x = "R-squared",
+    y = "Density"
+  )
+```
+The bootstrap distribution of R-squared is approximately bell-shaped and slightly left-skewed, centered around 0.941. The narrow spread indicates that the model consistently explains approximately 94% of the variation in maximum temperature across bootstrap samples.
+
+```{r}
+bootstrap_results |> 
+  ggplot(aes(x = beta_ratio)) +
+  geom_density(fill = "steelblue", alpha = 0.5) +
+  labs(
+    title = "Bootstrap Distribution of Coefficient Ratio",
+    x = expression(hat(beta)[1] / hat(beta)[2]),
+    y = "Density"
+  )
+```
+
+The bootstrap distribution of the coefficient ratio is left-skewed, with most estimates concentrated between −220 and −120 and a long left tail. The negative estimates indicate that the two regression coefficients have opposite signs. The asymmetric distribution suggests that a normal approximation may not be appropriate for constructing confidence intervals.
+
+CI
+```{r}
+bootstrap_ci = 
+  bootstrap_results |> 
+  pivot_longer(
+    cols = c(r.squared, beta_ratio),
+    names_to = "parameter",
+    values_to = "estimate"
+  ) |> 
+  group_by(parameter) |> 
+  summarize(
+    mean_estimate = mean(estimate),
+    lower_CI = quantile(estimate, 0.025),
+    upper_CI = quantile(estimate, 0.975)
+  )
+
+bootstrap_ci |> 
+  knitr::kable(digits = 4)
+```
+
