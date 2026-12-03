@@ -116,7 +116,7 @@ city_results
 Separate logistic regression models are fitted for each of the 47 cities using nested data frames and the map() function. The resulting dataset contains the estimated adjusted odds ratio and corresponding 95% confidence interval comparing male to female victims in each city, controlling for victim age and race.
 
 Visualization
-```{r,fig.width=8, fig.height=12, fig.asp=NULL, out.width="100%"}
+```{r,fig.width=7, fig.height=10, fig.asp=NULL, out.width="85%", fig.align="center"}
 city_results |> 
   mutate(city_state = fct_reorder(city_state, OR)) |> 
   ggplot(aes(x = city_state, y = OR)) +
@@ -228,7 +228,7 @@ bootstrap_results |>
   )
 ```
 
-The bootstrap distribution of the coefficient ratio is left-skewed, with most estimates concentrated between −220 and −120 and a long left tail. The negative estimates indicate that the two regression coefficients have opposite signs. The asymmetric distribution suggests that a normal approximation may not be appropriate for constructing confidence intervals.
+The bootstrap distribution of the coefficient ratio is left-skewed, with most estimates concentrated between -220 and -120 and a long left tail. The negative estimates indicate that the two regression coefficients have opposite signs. The asymmetric distribution suggests that a normal approximation may not be appropriate for constructing confidence intervals.
 
 CI
 ```{r}
@@ -286,14 +286,17 @@ birthweight_df
 
 ```{r}
 birthweight_df |> 
-  summarize(across(everything(), \(x) sum(is.na(x)))) |> 
+  summarize(
+    missing_values = sum(is.na(birthweight_df))
+  ) |> 
   knitr::kable()
+
 birthweight_df = 
   birthweight_df |> 
   drop_na()
 ```
 
-The birthweight dataset contains 4,342 observations and 20 variables. 
+The birthweight dataset contains 4,342 observations and 20 variables. No missing values are identified, so all observations are retained for regression analysis.
 
 Regression Model
 ```{r}
@@ -331,3 +334,96 @@ birthweight_df |>
 ```
 
 Most residuals are scattered around zero without a strong systematic pattern, suggesting a reasonable linear fit for the majority of observations. However, several large positive residuals and negative fitted birthweights are observed at the lower end of the fitted values. The residual spread also varies across fitted values, suggesting potential heteroscedasticity and limitations in predicting extremely low birthweights.
+
+Comparison
+
+```{r}
+set.seed(613)
+
+cv_df = 
+  crossv_mc(birthweight_df, 100) |> 
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+
+cv_df = 
+  cv_df |> 
+  mutate(
+    proposed_fit = map(
+      train,
+      \(df) lm(
+        bwt ~ bhead + blength + gaweeks + babysex +
+          smoken + ppbmi + wtgain + mrace,
+        data = df
+      )
+    ),
+    main_fit = map(
+      train,
+      \(df) lm(bwt ~ blength + gaweeks, data = df)
+    ),
+    interaction_fit = map(
+      train,
+      \(df) lm(bwt ~ bhead * blength * babysex, data = df)
+    )
+  ) |> 
+  mutate(
+    rmse_proposed = map2_dbl(proposed_fit, test, rmse),
+    rmse_main = map2_dbl(main_fit, test, rmse),
+    rmse_interaction = map2_dbl(interaction_fit, test, rmse)
+  )
+```
+
+Monte Carlo cross-validation is performed using 100 random training and testing splits. Each model is fitted to the training dataset, and its prediction error is evaluated on the testing dataset using RMSE. All three models are evaluated using the same splits to ensure a fair comparison.
+
+```{r}
+cv_df |> 
+  select(starts_with("rmse_")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    names_prefix = "rmse_",
+    values_to = "rmse"
+  ) |> 
+  mutate(
+    model = factor(
+      model,
+      levels = c("proposed", "main", "interaction"),
+      labels = c(
+        "Proposed Model",
+        "Length and Gestation",
+        "Interaction Model"
+      )
+    )
+  ) |> 
+  ggplot(aes(x = model, y = rmse, fill = model)) +
+  geom_violin(alpha = 0.5) +
+  labs(
+    title = "Cross-Validated Prediction Error",
+    x = "Regression Model",
+    y = "RMSE (grams)"
+  ) +
+  theme(legend.position = "none")
+```
+
+
+```{r}
+cv_df |> 
+  select(starts_with("rmse_")) |> 
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    names_prefix = "rmse_",
+    values_to = "rmse"
+  ) |> 
+  group_by(model) |> 
+  summarize(
+    mean_rmse = mean(rmse),
+    median_rmse = median(rmse),
+    sd_rmse = sd(rmse)
+  ) |> 
+  arrange(mean_rmse) |> 
+  knitr::kable(digits = 2)
+```
+
+The proposed model has the lowest mean RMSE (276.23 grams), followed by the interaction model (290.60 grams) and the birth length and gestational age model (335.22 grams). The proposed model also has the smallest standard deviation of RMSE, indicating more consistent predictive performance across the cross-validation splits. These results suggest that incorporating both infant and maternal characteristics improves birthweight prediction compared to the two alternative models.
